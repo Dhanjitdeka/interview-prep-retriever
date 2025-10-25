@@ -1,65 +1,198 @@
-import Image from "next/image";
+'use client';
+
+import React, { useState } from 'react';
+import FileUploader from '@/components/FileUploader';
+import QueryInterface from '@/components/QueryInterface';
+import ResultsDisplay from '@/components/ResultsDisplay';
+
+interface QueryResponse {
+  success: boolean;
+  query: string;
+  results: Array<{
+    id: string;
+    text: string;
+    score: number;
+    metadata: {
+      filename: string;
+      fileType: string;
+      uploadDate: string;
+      chunkIndex: number;
+      tags?: string[];
+    };
+  }>;
+  synthesis: string;
+  suggestions: string[];
+  stats: {
+    totalResults: number;
+    searchTime: number;
+  };
+}
 
 export default function Home() {
+  const [isUploading, setIsUploading] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchResponse, setSearchResponse] = useState<QueryResponse | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [collectionStats, setCollectionStats] = useState<{ count: number } | null>(null);
+
+  const handleFileUpload = async (files: File[]) => {
+    setIsUploading(true);
+    setSearchError(null);
+
+    try {
+      const formData = new FormData();
+      files.forEach(file => {
+        formData.append('files', file);
+      });
+
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Upload failed');
+      }
+
+      // Update collection stats
+      setCollectionStats({
+        count: result.stats.totalDocuments,
+      });
+
+      console.log('Upload successful:', result);
+    } catch (error) {
+      console.error('Upload error:', error);
+      setSearchError(error instanceof Error ? error.message : 'Upload failed');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleSearch = async (query: string) => {
+    setIsSearching(true);
+    setSearchError(null);
+    setSearchResponse(null);
+
+    try {
+      const response = await fetch('/api/query', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ query, topK: 5 }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Search failed');
+      }
+
+      setSearchResponse(result);
+    } catch (error) {
+      console.error('Search error:', error);
+      setSearchError(error instanceof Error ? error.message : 'Search failed');
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const loadCollectionStats = async () => {
+    try {
+      const response = await fetch('/api/upload');
+      const result = await response.json();
+      
+      if (response.ok) {
+        setCollectionStats(result.stats);
+      }
+    } catch (error) {
+      console.error('Error loading stats:', error);
+    }
+  };
+
+  // Load stats on component mount
+  React.useEffect(() => {
+    loadCollectionStats();
+  }, []);
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="min-h-screen bg-gray-50">
+      {/* Header */}
+      <header className="bg-white shadow-sm border-b">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">
+                Interview Prep Retriever
+              </h1>
+              <p className="text-gray-600 mt-1">
+                Upload your notes, solutions, and articles. Ask natural language questions.
+              </p>
+            </div>
+            {collectionStats && (
+              <div className="text-sm text-gray-500">
+                {collectionStats.count} documents indexed
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="space-y-12">
+          {/* File Upload Section */}
+          <section>
+            <div className="text-center mb-8">
+              <h2 className="text-2xl font-semibold text-gray-900 mb-2">
+                Upload Your Documents
+              </h2>
+              <p className="text-gray-600">
+                Upload your notes, LeetCode solutions, articles, and mock interview transcripts.
+              </p>
+            </div>
+            <FileUploader onUpload={handleFileUpload} isUploading={isUploading} />
+          </section>
+
+          {/* Search Section */}
+          <section>
+            <div className="text-center mb-8">
+              <h2 className="text-2xl font-semibold text-gray-900 mb-2">
+                Search Your Knowledge Base
+              </h2>
+              <p className="text-gray-600">
+                Ask natural language questions about your uploaded content.
+              </p>
+            </div>
+            <QueryInterface onSearch={handleSearch} isSearching={isSearching} />
+          </section>
+
+          {/* Results Section */}
+          <section>
+            <ResultsDisplay 
+              response={searchResponse} 
+              isLoading={isSearching} 
+              error={searchError} 
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          </section>
         </div>
       </main>
+
+      {/* Footer */}
+      <footer className="bg-white border-t mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="text-center text-gray-500 text-sm">
+            <p>
+              Powered by OpenAI Embeddings API and Chroma vector database.
+            </p>
+            <p className="mt-2">
+              Upload your interview prep materials and get intelligent search results.
+            </p>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
